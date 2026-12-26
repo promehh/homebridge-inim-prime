@@ -23,6 +23,7 @@ class Coordinator extends events_1.EventEmitter {
         this.sia = null;
         this.stopped = false;
         this.inFlightPoll = null;
+        this.lastRequestPollAt = 0;
         // Each accessory registers a 'change' listener once at startup; with the
         // listener-leak fix in v0.1.4 these don't accumulate anymore. Keep a safety
         // margin above Node's default 10 to support installations with many zones.
@@ -149,11 +150,16 @@ class Coordinator extends events_1.EventEmitter {
     }
     async pollOnce() {
         const deviceIds = this.devices.map((d) => d.DeviceId);
-        try {
-            await this.client.pollAndWait(deviceIds);
-        }
-        catch (e) {
-            this.logger.debug(`RequestPoll failed (continuing): ${e.message}`);
+        // INIM Cloud quota: ~250 RequestPoll/day. Decouple panel refresh
+        // (450s = 192/day) from the faster REST read polling.
+        if (Date.now() - this.lastRequestPollAt >= 450000) {
+            this.lastRequestPollAt = Date.now();
+            try {
+                await this.client.pollAndWait(deviceIds);
+            }
+            catch (e) {
+                this.logger.debug(`RequestPoll failed (continuing): ${e.message}`);
+            }
         }
         const fresh = await this.client.getDevicesExtended();
         this.devices = fresh;

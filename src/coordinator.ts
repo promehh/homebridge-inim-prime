@@ -47,6 +47,7 @@ export class Coordinator extends EventEmitter {
   private sia: SiaServer | null = null;
   private stopped = false;
   private inFlightPoll: Promise<void> | null = null;
+  private lastRequestPollAt = 0;
 
   constructor(
     private readonly client: InimClient,
@@ -193,12 +194,17 @@ export class Coordinator extends EventEmitter {
 
   private async pollOnce(): Promise<void> {
     const deviceIds = this.devices.map((d) => d.DeviceId);
-    try {
-      await this.client.pollAndWait(deviceIds);
+    // INIM Cloud quota: ~250 RequestPoll/day. Decouple panel refresh
+    // (450s = 192/day) from the faster REST read polling.
+    if (Date.now() - this.lastRequestPollAt >= 450_000) {
+      this.lastRequestPollAt = Date.now();
+      try {
+        await this.client.pollAndWait(deviceIds);
     } catch (e) {
       this.logger.debug(
         `RequestPoll failed (continuing): ${(e as Error).message}`,
-      );
+        );
+      }
     }
     const fresh = await this.client.getDevicesExtended();
     this.devices = fresh;
