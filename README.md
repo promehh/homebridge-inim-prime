@@ -1,115 +1,57 @@
 # homebridge-inim-prime
 
-Plugin **Homebridge** per centrali antifurto **INIM** (testato concettualmente su **Prime / Prime60**, compatibile anche con **SmartLiving**) tramite **INIM Cloud**, con aggiornamenti in tempo reale via **WebSocket** e supporto opzionale **SIA-IP** locale.
+Plugin [Homebridge](https://homebridge.io) per centrali antifurto **INIM Prime, Prime60 e SmartLiving**, tramite **INIM Cloud**.
 
-Espone su HomeKit:
+Porta l'allarme in Apple Home: inserimento e disinserimento da app Casa e Siri, stato delle zone in tempo reale, scenari della centrale come interruttori.
 
-- un **Security System** per ogni Area configurata (oppure uno globale, a scelta);
-- uno **Switch** per ogni Scenario della centrale (Totale, Notte, Perimetrale, ...);
-- un **Contact Sensor** o **Motion Sensor** per ogni zona (porte, finestre, PIR).
+## Cosa espone in HomeKit
 
-Niente altro - né diagnostica, né termostati, né dati di rete. Solo allarme, aree, scenari, zone.
+- **Security System** — uno per ogni area configurata, oppure uno globale (a scelta)
+- **Switch** — uno per ogni scenario della centrale (Totale, Notte, Perimetrale, …)
+- **Contact Sensor / Motion Sensor** — uno per ogni zona: porte, finestre, volumetrici
 
-> Questo plugin è derivato (clean-room rewrite in TypeScript) dall'analisi del protocollo della custom integration [pla10/homeassistant_inim_alarm](https://github.com/pla10/homeassistant_inim_alarm) (MIT). Non è affiliato con INIM Electronics S.p.A. INIM, Prime e SmartLiving sono marchi dei rispettivi proprietari.
+Niente altro: nessuna diagnostica, nessun termostato, nessun dato di rete. Solo allarme, aree, scenari e zone.
 
----
+## Come funziona
+
+Tre canali, in ordine di velocità:
+
+1. **WebSocket INIM Cloud** — eventi in tempo reale (apertura/chiusura zone, inserimenti, allarmi)
+2. **Polling REST** — lettura periodica dello stato come rete di sicurezza, intervallo configurabile
+3. **SIA-IP locale** (opzionale) — la centrale notifica gli eventi direttamente al plugin sulla LAN, sotto il secondo, senza passare dal cloud
+
+Il refresh completo della centrale (`RequestPoll`) è limitato internamente a una richiesta ogni 450 secondi: INIM Cloud applica una quota di circa 250 refresh al giorno e superarla può bloccare l'accesso cloud, app ufficiale inclusa. La lettura REST e il WebSocket non sono soggetti a questa quota.
 
 ## Requisiti
 
-- Una centrale INIM (Prime, Prime60, SmartLiving) **associata a un account INIM Cloud**.
-- Il **PIN utente della centrale** (quello che useresti su una tastiera). Non è la password del cloud.
-- **Homebridge 1.6+** (o 2.0 beta) e **Node.js 18.17+ / 20 / 22**.
-- Una **Raspberry Pi 64-bit** (o qualunque host Homebridge): il plugin è puro Node, gira ovunque.
-
----
+- Centrale INIM (Prime, Prime60, SmartLiving) associata a un account **INIM Cloud** (app INIM Home)
+- **PIN utente della centrale** — quello che si usa sulla tastiera, non la password del cloud
+- **Homebridge 1.6+** (o 2.x) e **Node.js 18.17+**
+- Qualunque host Homebridge: Raspberry Pi, NAS, mini-PC. Il plugin è puro Node
 
 ## Installazione
 
-### Via Homebridge UI (consigliato dopo la prima pubblicazione su npm)
-
-1. Apri la **Homebridge UI**.
-2. Tab **Plugins** → cerca `homebridge-inim-prime`.
-3. **Install** → poi clicca **Settings** sul plugin e compila i campi.
-
-### Via GitHub (prima della pubblicazione su npm)
-
-Sulla Raspberry, da terminale:
+Il plugin non è pubblicato su npm. Si installa da GitHub, dal terminale integrato di Homebridge UI o via SSH:
 
 ```bash
-sudo npm install -g github:TUO_USERNAME/homebridge-inim-prime
-sudo systemctl restart homebridge
+cd /var/lib/homebridge && npm install github:promehh/homebridge-inim-prime
 ```
 
-Lo script di `prepare` compila automaticamente i sorgenti TypeScript dopo il clone.
+Poi riavvia Homebridge. Per aggiornare, ripeti lo stesso comando e riavvia.
 
-### Via tarball locale
-
-Se hai ricevuto un `.tgz` o uno zip:
-
-```bash
-# se hai uno zip
-unzip homebridge-inim-prime.zip
-cd homebridge-inim-prime
-npm install
-npm run build
-sudo npm install -g .
-sudo systemctl restart homebridge
-```
-
----
-
-## Test della connessione prima di configurare Homebridge
-
-Questo è il passo **più importante** del debug. Esegue tutto il flusso (login, snapshot, WebSocket) senza Homebridge di mezzo, e stampa gli **ID di tutti i device, le aree, gli scenari e le zone** della tua centrale. Ti serviranno per il `sceneMapping`.
-
-```bash
-cd /path/dove/hai/messo/il/plugin
-npm install
-npm run build
-INIM_USER=tu@example.com INIM_PASS='lapasswordcloud' node dist/scripts/test-connection.js --ws
-```
-
-Output atteso (esempio):
-
-```
-[INFO ] Step 1/3: authenticating…
-[INFO ] Authenticated OK.
-[INFO ] Step 2/3: RequestPoll for all devices, wait 5s…
-[INFO ] Step 3/3: GetDevicesExtended…
-[INFO ] Found 1 device(s).
-
-═══════════════════════════════════════════════════════
-Device  id=12345  name="Casa"  model=Prime 60  fw=4.10
-  ActiveScenario: 1
-
-  Areas (3):
-    - AreaId=0  name="Perimetrale PT"  disarmed
-    - AreaId=1  name="Notte P1"        disarmed
-    - AreaId=2  name="Garage"          disarmed
-
-  Scenarios (4):
-    - ScenarioId=0  name="Totale"
-    - ScenarioId=1  name="Disinserito"   <- active
-    - ScenarioId=2  name="Notte"
-    - ScenarioId=3  name="Perimetrale"
-
-  Zones (12):
-    - ZoneId=0  name="Porta ingresso"  closed  areas=[0]
-    - ZoneId=1  name="Finestra cucina" closed  areas=[0]
-    - ZoneId=2  name="PIR salotto"     closed  areas=[0]
-    ...
-═══════════════════════════════════════════════════════
-```
-
-Se vedi questo output, **la connessione funziona** e puoi passare alla configurazione di Homebridge. Tieni a portata di mano questi ID.
-
-Aggiungi `--verbose` per il debug verboso (mostra tutte le chiamate HTTP). Aggiungi `--ws` per restare in ascolto sul WebSocket per 60 secondi e vedere gli eventi in tempo reale (apri/chiudi una porta per testare).
-
----
+> Su installazioni Homebridge diverse dal pacchetto ufficiale Raspberry, adatta il percorso alla cartella dei plugin della tua installazione.
 
 ## Configurazione
 
-Esempio di `config.json` (sezione `platforms[]`):
+Dalla Homebridge UI: **Plugins → INIM Prime → Settings**. I campi obbligatori sono tre:
+
+| Campo | Descrizione |
+|---|---|
+| `username` | Email dell'account INIM Cloud |
+| `password` | Password dell'account INIM Cloud |
+| `userCode` | PIN utente della centrale (per inserire/disinserire) |
+
+Esempio completo in `config.json`, sezione `platforms[]`:
 
 ```json
 {
@@ -118,215 +60,100 @@ Esempio di `config.json` (sezione `platforms[]`):
   "username": "tu@example.com",
   "password": "la-password-del-cloud",
   "userCode": "1234",
-  "pollIntervalSeconds": 60,
+  "pollIntervalSeconds": 30,
   "zoneMapping": "auto",
-  "exposeExtraSceneSwitches": true,
-  "areaMode": "perArea",
+  "exposeExtraSceneSwitches": false,
+  "areaMode": "globalOnly",
   "sceneMapping": {
-    "stayScenarioId": 3,
-    "awayScenarioId": 0,
+    "stayScenarioId": 1,
+    "awayScenarioId": 3,
     "nightScenarioId": 2,
-    "disarmScenarioId": 1
+    "disarmScenarioId": 0
   },
   "useSiaIp": false,
   "siaIpPort": 6001,
-  "debug": true
+  "debug": false
 }
 ```
 
-### Campi
+### Opzioni
 
-| Campo | Obbligatorio | Default | Descrizione |
-|---|---|---|---|
-| `username` | sì | — | Email dell'account INIM Home / InimCloud. |
-| `password` | sì | — | Password del cloud. |
-| `userCode` | sì | — | PIN utente della centrale (richiesto per arm/disarm). |
-| `pollIntervalSeconds` | no | `60` | Intervallo di polling REST come fallback (il WebSocket dà già gli aggiornamenti real-time). Minimo 15s. |
-| `zoneMapping` | no | `"auto"` | `auto` (euristica nome), `contact`, `motion`, `none`. |
-| `exposeExtraSceneSwitches` | no | `true` | Crea uno Switch per ogni scenario INIM. |
-| `areaMode` | no | `"perArea"` | `perArea` (consigliato), `globalOnly`, `globalPlusSwitches`. |
-| `sceneMapping` | no | `{}` | Mappa gli scenari INIM sugli stati HomeKit del Security System globale. |
-| `useSiaIp` | no | `false` | Abilita ricezione push locale via SIA-IP (richiede config sulla centrale). |
-| `siaIpPort` | no | `6001` | Porta TCP su cui ascoltare. |
-| `siaAccountId` | no | — | Filtro account per i frame SIA. |
-| `debug` | no | `false` | Log verbosi. **Abilitalo alla prima installazione.** |
+| Campo | Default | Descrizione |
+|---|---|---|
+| `pollIntervalSeconds` | `30` | Intervallo di lettura REST dello stato (minimo 15). Non consuma quota `RequestPoll` |
+| `zoneMapping` | `"auto"` | `auto` (euristica sul nome zona), `contact`, `motion`, `none` |
+| `exposeExtraSceneSwitches` | `true` | Uno switch HomeKit per ogni scenario INIM |
+| `areaMode` | `"perArea"` | `perArea`, `globalOnly` o `globalPlusSwitches` (vedi sotto) |
+| `sceneMapping` | `{}` | Quale scenario INIM corrisponde a Stay/Away/Night/Disarm in HomeKit |
+| `useSiaIp` | `false` | Ricezione eventi locale via SIA-IP (richiede programmazione della centrale) |
+| `siaIpPort` | `6001` | Porta TCP di ascolto SIA-IP |
+| `siaAccountId` | — | Filtro account per i frame SIA |
+| `debug` | `false` | Log verbosi. Utile alla prima installazione, da spegnere dopo |
 
 ### Modalità aree
 
-- **`perArea`** (consigliato): ogni Area diventa un Security System a sé. In HomeKit puoi inserire/disinserire separatamente "Perimetrale", "Notte", "Garage". Limite: ogni area-Security System può solo armarsi/disarmarsi del tutto (l'API non permette inserimenti parziali per singola area).
-- **`globalOnly`**: un solo Security System che rappresenta tutto. Per le modalità HomeKit Stay/Away/Night, usa i `sceneMapping` per indicare gli ScenarioId della centrale.
-- **`globalPlusSwitches`**: un Security System globale **più** uno Switch per ogni area.
+- **`perArea`** — ogni area diventa un Security System separato in Apple Home. Ogni area si inserisce/disinserisce per intero
+- **`globalOnly`** — un solo Security System per tutta la centrale. Gli stati HomeKit Stay/Away/Night si mappano sugli scenari INIM tramite `sceneMapping`
+- **`globalPlusSwitches`** — Security System globale più uno switch per area
 
-### Mappatura scenari → HomeKit
+### Mappatura scenari
 
-Apple Home conosce 3 stati di inserimento: **Stay** (Casa), **Away** (Fuori) e **Night** (Notte). Indica nel `sceneMapping` quale `ScenarioId` della tua centrale corrisponde a quale stato. Per il **disinserimento**, puoi opzionalmente indicare un `disarmScenarioId` (utile se nella tua centrale "disinserisci" è uno scenario dedicato).
+Apple Home conosce tre stati di inserimento: **Stay** (Casa), **Away** (Fuori), **Night** (Notte). In `sceneMapping` si indica quale `ScenarioId` della centrale corrisponde a ciascuno stato, più l'eventuale scenario di disinserimento.
 
-Se non imposti `sceneMapping`, il Security System globale userà `InsertAreas` con tutte le aree (arm/disarm completo).
-
-Gli `ScenarioId` li trovi con lo script `test-connection.js`.
-
----
-
-## Pubblicare il plugin su GitHub
-
-Dalla cartella del progetto:
+Gli ID di aree, scenari e zone si leggono nel log di Homebridge con `debug: true` al primo avvio, oppure con lo script di test incluso:
 
 ```bash
-git init
-git branch -m main
-git add .
-git commit -m "Initial release"
-git remote add origin git@github.com:TUO_USERNAME/homebridge-inim-prime.git
-git push -u origin main
+INIM_USER=tu@example.com INIM_PASS='la-password-del-cloud' node dist/scripts/test-connection.js --ws
 ```
 
-Modifica prima `package.json` e sostituisci `REPLACE_WITH_YOUR_USERNAME` con il tuo username GitHub (campi `repository.url` e `bugs.url`).
+Lo script verifica login, snapshot e WebSocket senza Homebridge e stampa ID e nomi di device, aree, scenari e zone. Con `--ws` resta in ascolto 60 secondi: apri e chiudi una porta per vedere gli eventi in tempo reale.
 
-### Pubblicare su npm (opzionale, per apparire nella Homebridge UI)
+## SIA-IP (opzionale)
 
-```bash
-npm login
-npm publish --access public
-```
+Con SIA-IP la centrale invia gli eventi direttamente al plugin sulla rete locale: reattività sotto il secondo e nessuna dipendenza dal cloud per le notifiche.
 
-Una volta su npm, basta cercare il plugin nella Homebridge UI.
+Richiede la programmazione della centrale da parte dell'installatore (Prime/STUDIO o SmartLeague):
 
----
+1. Destinatario SIA-IP: IP dell'host Homebridge, porta `6001`
+2. Formato **SIA DC-09**, senza cifratura AES per la prima prova
+3. Account ID numerico a scelta, da riportare in `siaAccountId`
+4. Eventi associati: allarme zona, ripristino zona, inserimento, disinserimento, manomissione
 
-## Installazione su Raspberry Pi 64-bit, passo per passo
+Poi nel plugin: `"useSiaIp": true`. Nessuna porta va aperta sul router: è la centrale a chiamare il plugin in LAN. Il listener SIA-IP non ha autenticazione: non esporlo mai fuori dalla rete locale.
 
-Se non hai ancora Homebridge:
-
-```bash
-# Installa Node.js LTS via NodeSource
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt-get install -y nodejs
-
-# Installa Homebridge + UI (consigliato il pacchetto ufficiale)
-# Vedi https://github.com/homebridge/homebridge/wiki/Install-Homebridge-on-Raspbian
-sudo npm install -g --unsafe-perm homebridge homebridge-config-ui-x
-sudo hb-service install --user homebridge
-```
-
-Poi installa il plugin (dopo aver pushato il repo):
-
-```bash
-sudo npm install -g github:TUO_USERNAME/homebridge-inim-prime
-sudo hb-service restart
-```
-
-Apri la **Homebridge UI** ( `http://raspberrypi.local:8581` ), tab **Plugins**, configura.
-
-Per controllare i log live:
-
-```bash
-sudo hb-service logs
-```
-
-Filtra le righe del plugin con `grep -i inim`.
-
----
-
-## SIA-IP (opzionale, push locale)
-
-SIA-IP permette alla centrale di notificare al plugin **in tempo reale** gli eventi (arm/disarm, allarmi, restore zone), senza dipendere dal cloud. È utile se:
-
-- vuoi reattività < 1 secondo;
-- la rete della Raspberry è raggiungibile dalla centrale (stessa LAN o tunnel).
-
-### Configurazione lato centrale
-
-Usa **SmartLeague** (software per installatori INIM):
-
-1. Vai sulla pagina del modulo IP della centrale.
-2. Imposta il **destinatario SIA** sull'IP della Raspberry e la porta scelta (es. `6001`).
-3. Imposta il **formato** su SIA-DC09 (non Contact ID).
-4. Imposta un **Account ID** numerico (es. `001`).
-
-Poi nel `config.json`:
-
-```json
-"useSiaIp": true,
-"siaIpPort": 6001,
-"siaAccountId": "001"
-```
-
-Se la centrale e la Raspberry sono in subnet diverse, dovrai aprire il port-forward o usare WireGuard/Tailscale. Se è troppo complicato lascialo disabilitato: il WebSocket basta a coprire la maggior parte dei casi reali.
-
----
+Senza SIA-IP il plugin funziona comunque via cloud; la velocità di aggiornamento delle zone dipende dal WebSocket INIM.
 
 ## Risoluzione problemi
 
-### "Missing required config field(s): ..."
-Stai dimenticando `username`, `password` o `userCode` nel `config.json`. Apri Homebridge UI → Settings.
+**Le zone si aggiornano lentamente**
+Il WebSocket INIM Cloud è rapido per inserimenti e allarmi; gli stati zona possono arrivare con ritardo dal cloud. Verifica nei log che compaia `WS event applied`. Per reattività immediata sulle zone serve SIA-IP locale. Non ridurre `pollIntervalSeconds` sotto 15: non accelera il refresh della centrale, che è limitato dalla quota INIM.
 
-### "Authentication failed (Status=...)"
-Credenziali cloud sbagliate. Verifica facendo login sull'app INIM Home dal cellulare.
+**`quotas exceeded` o app INIM che non si connette**
+Quota `RequestPoll` superata. Dalla versione 0.1.7 il plugin limita il refresh a 192 richieste/giorno. Se il blocco è già attivo, attendi: INIM lo rilascia dopo alcune ore.
 
-### "INIM Cloud error code 21 / 22 / ..."
-Codici applicativi non documentati da INIM. I più probabili:
-- `21`-`26`: PIN utente sbagliato (la centrale rifiuta l'arm/disarm). Controlla `userCode`.
-- Altri: vai sull'app, fai il login, riprova.
+**Autenticazione fallita**
+Credenziali cloud errate. Verifica l'accesso dall'app INIM Home con le stesse credenziali.
 
-### Le zone non compaiono
-- Verifica `zoneMapping` (se è `none`, sono volutamente nascoste).
-- Le zone con `Visibility=0` sulla centrale sono nascoste anche qui.
-- Nel log di Homebridge con `debug=true` cerca "Added accessory" - se non c'è, controlla che la centrale abbia restituito le zone (lancia `test-connection.js`).
+**Comandi HomeKit senza effetto sulla centrale**
+Quasi sempre `userCode` errato. Attiva `debug: true` e cerca nel log la risposta della centrale al comando di inserimento.
 
-### "WebSocket error" frequenti
-- Rete instabile / proxy.
-- Cloud INIM in manutenzione. Il plugin riprova ogni 10 secondi. Il polling REST ti copre intanto.
+**Le zone non compaiono**
+Controlla `zoneMapping` (con `none` sono nascoste di proposito). Le zone con visibilità disattivata in centrale non vengono esposte.
 
-### Comandi arm/disarm partono in HomeKit ma la centrale non risponde
-- Quasi sempre `userCode` errato.
-- Abilita `debug: true`, riprova, e cerca nel log le chiamate `InsertAreas` - lì vedrai il codice di errore restituito dalla centrale.
+**Errori WebSocket frequenti**
+Rete instabile o manutenzione INIM Cloud. Il plugin si riconnette automaticamente e il polling REST copre l'intervallo.
 
-### "RequestPoll failed"
-La centrale è offline / non risponde al cloud. Il plugin continua usando l'ultimo snapshot conosciuto. Quando torna online la prossima poll ricarica tutto.
+## Sicurezza
 
-### Posso usare il plugin senza WebSocket?
-Sì. Il WebSocket è additivo. Se per qualche motivo non funziona, il polling REST (default 60s) garantisce comunque l'aggiornamento. Per disabilitare di fatto il WS dovresti bloccare l'host `ws.inimcloud.com` a livello di firewall - non consigliato.
+- Le credenziali INIM Cloud e il PIN utente stanno in chiaro nel `config.json` di Homebridge, come per qualunque plugin Homebridge. Tratta quel file e i suoi backup come le chiavi di casa: chi lo legge può disinserire l'allarme
+- Il plugin comunica solo con INIM Cloud, in HTTPS/WSS. Nessuna telemetria, nessun server di terze parti
+- Non esporre mai l'interfaccia Homebridge a internet. Per l'accesso remoto usa una VPN (es. Tailscale)
+- La protezione fisica di casa non deve dipendere da HomeKit: la centrale funziona autonomamente, questo plugin è un telecomando aggiuntivo
 
-### Posso aggiornare lo stato HomeKit più velocemente?
-Riduci `pollIntervalSeconds` (min 15s). Considera però che ogni poll = 1 chiamata cloud + 5s di attesa + 1 chiamata cloud. Sotto i 30s rischi di stressare i server INIM.
+## Crediti e licenza
 
----
+Derivato dall'analisi del protocollo della custom integration [pla10/homeassistant_inim_alarm](https://github.com/pla10/homeassistant_inim_alarm) di Placido Falqueto, licenza MIT. Vedi `NOTICE`.
 
-## Architettura del plugin
+Licenza MIT, vedi `LICENSE`.
 
-```
-+--------------------------+        wss://ws.inimcloud.com/events
-|  InimWebSocket           |  <----------------------------------+
-|   ping "@ " ogni 115s    |                                     |
-|   parse EVENT.Data.Data  |                                     |
-+-----------+--------------+                                     |
-            |                                                    |
-            v                          GET https://api.inimcloud.com/?req=...
-+--------------------------+  REST  +--------------------------+
-|  Coordinator             |<------>|  InimClient (token+auth)  |
-|  - cache devices         |        +--------------------------+
-|  - merge WS/SIA updates  |
-|  - poll loop (60s)       |
-+-----------+--------------+
-            |
-            | "change" events
-            v
-+--------------------------+
-|  Accessories (HomeKit)   |   <-- SecuritySystem / Switch / ContactSensor / MotionSensor
-+--------------------------+
-            ^
-            | (opzionale)
-+--------------------------+
-|  SiaServer (TCP 0.0.0.0) |  <--- SIA-DC09 push locale dalla centrale
-+--------------------------+
-```
-
----
-
-## Licenza
-
-MIT (vedi `LICENSE`). Questo lavoro deriva dall'analisi della Home Assistant integration [pla10/homeassistant_inim_alarm](https://github.com/pla10/homeassistant_inim_alarm), copyright (c) 2026 Placido Falqueto, licenza MIT - vedi `NOTICE`.
-
-## Disclaimer
-
-Plugin non ufficiale, non supportato da INIM Electronics. L'uso è a tuo rischio. La protezione fisica di casa **non deve dipendere** da un'integrazione HomeKit: l'allarme funziona già autonomamente, questo plugin è solo un comodo telecomando aggiuntivo.
+Plugin non ufficiale, non affiliato né supportato da INIM Electronics S.p.A. INIM, Prime e SmartLiving sono marchi dei rispettivi proprietari. L'uso è a proprio rischio.
