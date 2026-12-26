@@ -3,7 +3,7 @@
  * INIM Cloud WebSocket client.
  *
  * - Connects to wss://ws.inimcloud.com/events?req=<token-bearing JSON>.
- * - Server idle timeout ~120s. We send the literal text frame "@ " every 115s.
+ * - Server idle timeout ~120s. We send the literal text frame "@ " every 60s.
  * - The server's reply is `{"Type":"PONG"}`.
  * - EVENT messages carry a double-encoded payload: `Data.Data` is a JSON
  *   string that must be parsed a second time to get { ZoneList, AreaList }.
@@ -16,7 +16,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.InimWebSocket = void 0;
 const ws_1 = __importDefault(require("ws"));
-const PING_INTERVAL_MS = 115000;
+const PING_INTERVAL_MS = 60000;
 const RECONNECT_DELAY_MS = 10000;
 class InimWebSocket {
     constructor(opts) {

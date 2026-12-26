@@ -207,8 +207,17 @@ export class Coordinator extends EventEmitter {
   }
 
   private applyWsEvent(evt: WsEventInner): void {
-    const targetDeviceId = evt.Device_Id;
-    const device = this.devices.find((d) => d.DeviceId === targetDeviceId);
+    const raw = evt as unknown as Record<string, unknown>;
+    const targetDeviceId =
+      evt.Device_Id ??
+      (raw.DeviceId as number | undefined) ??
+      evt.ZoneList?.[0]?.Device_Id ??
+      evt.AreaList?.[0]?.Device_Id;
+    const device =
+      this.devices.find((d) => d.DeviceId === targetDeviceId) ??
+      (targetDeviceId === undefined && this.devices.length === 1
+        ? this.devices[0]
+        : undefined);
     if (!device) {
       this.logger.debug(
         `WS event for unknown DeviceId=${targetDeviceId}; forcing full refresh.`,
