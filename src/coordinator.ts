@@ -181,7 +181,7 @@ export class Coordinator extends EventEmitter {
 
   private schedulePoll(): void {
     if (this.stopped) return;
-    const intervalSec = Math.max(15, this.config.pollIntervalSeconds ?? 60);
+    const intervalSec = Math.max(15, this.config.pollIntervalSeconds ?? 30);
     this.pollTimer = setTimeout(() => {
       this.pollOnce()
         .catch((e) =>
